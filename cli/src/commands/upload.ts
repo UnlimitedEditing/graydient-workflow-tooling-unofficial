@@ -1,5 +1,5 @@
 import { Command } from 'commander'
-import { uploadToLitterbox, type LitterboxTime } from '../upload.js'
+import { uploadMedia, type LitterboxTime } from '../upload.js'
 import { printResult, printError } from '../output.js'
 
 export function registerUploadCommand(program: Command): void {
@@ -17,7 +17,7 @@ export function registerUploadCommand(program: Command): void {
         return
       }
       try {
-        const url = await uploadToLitterbox(file, expiry)
+        const url = await uploadMedia(file, expiry)
         printResult({ url, expiry }, jsonMode, () => url)
       } catch (e) {
         printError(e instanceof Error ? e.message : String(e), jsonMode)

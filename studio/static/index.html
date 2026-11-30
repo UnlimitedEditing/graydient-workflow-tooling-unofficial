@@ -55,8 +55,10 @@
     <nav class="app-nav">
       <button class="nav-tab active" data-tab="tab-m3ds">M3DS 3D VIEWER</button>
       <button class="nav-tab" data-tab="tab-agent">GEMINI AI CO-PILOT</button>
+      <button class="nav-tab" data-tab="tab-coder">SYSTEM CODER</button>
       <button class="nav-tab" data-tab="tab-gamedev">GAME DEV AGENT</button>
       <button class="nav-tab" data-tab="tab-renders">RENDER STUDIO</button>
+      <button class="nav-tab" data-tab="tab-editors">MEDIA EDITORS</button>
       <button class="nav-tab" data-tab="tab-linter">WORKFLOW LINTER</button>
       <button class="nav-tab" data-tab="tab-diagnostics">DIAGNOSTICS</button>
     </nav>
@@ -81,9 +83,14 @@
                   <line x1="12" y1="22.08" x2="12" y2="12"></line>
                 </svg>
               </div>
-              <p>DRAG &amp; DROP <strong>M3DS PNG IMAGE</strong></p>
-              <span class="drop-subtext">OR CLICK TO BROWSE LOCAL ARTIFACTS</span>
-              <input type="file" id="m3ds-file-input" accept=".png,image/png" style="display:none;">
+              <p>DRAG &amp; DROP <strong>M3DS PNG(s) OR 3D MESH (.GLB/.PLY)</strong></p>
+              <span class="drop-subtext">SELECT OR DROP ALL CHUNKS AT ONCE OR ONE-BY-ONE</span>
+              <input type="file" id="m3ds-file-input" accept=".png,image/png,.glb,.ply" multiple style="display:none;">
+            </div>
+
+            <!-- Multi-chunk assembly status indicator -->
+            <div id="m3ds-chunk-status" style="display:none; margin-top:8px; padding:10px 12px; border:var(--border-thin); background:var(--bg-secondary); font-family:var(--font-mono); font-size:11px;">
+              <span id="m3ds-chunk-text" style="color:var(--fg-primary); font-weight:700;"></span>
             </div>
 
             <div class="quick-samples">
@@ -144,11 +151,20 @@
                   <button class="btn-sm" id="gizmo-rotate-btn" title="Rotate [E]">ROTATE (E)</button>
                   <button class="btn-sm" id="gizmo-scale-btn" title="Scale [R]">SCALE (R)</button>
                 </div>
+                <div class="gizmo-mode-group">
+                  <button class="btn-sm" id="undo-btn" title="Undo Last Action (Ctrl+Z)" disabled>[ ↺ UNDO ]</button>
+                  <button class="btn-sm" id="redo-btn" title="Redo Action (Ctrl+Y)" disabled>[ ↻ REDO ]</button>
+                </div>
+                <button class="btn-sm" id="duplicate-btn" title="Duplicate Selected Prop (Ctrl+D)">[ DUPLICATE (Ctrl+D) ]</button>
+                <button class="btn-sm" id="gizmo-snap-btn" title="Toggle Grid Snapping (Off / 0.1m / 0.5m / 1.0m)">[ SNAP: OFF ]</button>
+                <button class="btn-sm" id="gizmo-space-btn" title="Toggle Coordinate Space (World / Local)">[ WORLD ]</button>
+                <button class="btn-sm" id="gizmo-ground-btn" title="Snap Prop to Ground Floor [G]">[ GROUND (G) ]</button>
+                <button class="btn-sm" id="gizmo-focus-btn" title="Focus Camera on Prop [F]">[ FOCUS (F) ]</button>
                 <label class="toggle-control">
                   <input type="checkbox" id="wireframe-toggle">
                   <span>WIREFRAME</span>
                 </label>
-                <button class="btn-sm" id="delete-asset-btn" title="Remove selected prop">[ DELETE PROP ]</button>
+                <button class="btn-sm" id="delete-asset-btn" title="Remove selected prop (Del)">[ DELETE PROP ]</button>
                 <button class="btn-sm" id="reset-cam-btn">[ RESET VIEW ]</button>
               </div>
             </div>
@@ -162,6 +178,93 @@
                 </svg>
                 <p>No 3D Model Loaded</p>
                 <span>Drop an M3DS PNG on the left to extract and render the model in real time</span>
+              </div>
+
+              <!-- Floating 3D Transform Inspector HUD -->
+              <div class="viewport-inspector-overlay" id="viewport-inspector" style="display:none;">
+                <div class="inspector-header">
+                  <span class="inspector-title" id="inspector-asset-name">PROP INSPECTOR</span>
+                  <span class="badge-tag" id="inspector-mode-tag">MOVE (W)</span>
+                </div>
+                <div class="inspector-body">
+                  <!-- Position Row -->
+                  <div class="inspector-field-group">
+                    <div class="inspector-label-row">
+                      <span class="inspector-field-title">POSITION (METERS)</span>
+                      <button class="btn-micro" id="inspector-reset-pos-btn" title="Reset to (0,0,0)">RESET</button>
+                    </div>
+                    <div class="inspector-axis-grid">
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-x">X</span>
+                        <input type="number" step="0.05" id="inspector-pos-x" value="0.00">
+                      </div>
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-y">Y</span>
+                        <input type="number" step="0.05" id="inspector-pos-y" value="0.00">
+                      </div>
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-z">Z</span>
+                        <input type="number" step="0.05" id="inspector-pos-z" value="0.00">
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Rotation Row -->
+                  <div class="inspector-field-group">
+                    <div class="inspector-label-row">
+                      <span class="inspector-field-title">ROTATION (DEGREES)</span>
+                      <button class="btn-micro" id="inspector-reset-rot-btn" title="Reset rotation to 0°">0°</button>
+                    </div>
+                    <div class="inspector-axis-grid">
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-x">X</span>
+                        <input type="number" step="5" id="inspector-rot-x" value="0">
+                      </div>
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-y">Y</span>
+                        <input type="number" step="5" id="inspector-rot-y" value="0">
+                      </div>
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-z">Z</span>
+                        <input type="number" step="5" id="inspector-rot-z" value="0">
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Scale Row -->
+                  <div class="inspector-field-group">
+                    <div class="inspector-label-row">
+                      <span class="inspector-field-title">SCALE FACTOR</span>
+                      <button class="btn-micro" id="inspector-reset-scl-btn" title="Reset scale to 1.0">1.0</button>
+                    </div>
+                    <div class="inspector-axis-grid">
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-x">X</span>
+                        <input type="number" step="0.05" min="0.01" id="inspector-scl-x" value="1.00">
+                      </div>
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-y">Y</span>
+                        <input type="number" step="0.05" min="0.01" id="inspector-scl-y" value="1.00">
+                      </div>
+                      <div class="axis-input-box">
+                        <span class="axis-tag axis-z">Z</span>
+                        <input type="number" step="0.05" min="0.01" id="inspector-scl-z" value="1.00">
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Bounding Dimensions -->
+                  <div class="inspector-meta-box">
+                    <span class="inspector-meta-key">BOUNDING BOX:</span>
+                    <span class="inspector-meta-val" id="inspector-dims-val">0.00 × 0.00 × 0.00 m</span>
+                  </div>
+
+                  <!-- Quick Align Buttons -->
+                  <div class="inspector-button-row">
+                    <button class="btn-xs" id="inspector-ground-btn" title="Snap to ground grid (Y=0)">[ GROUND (G) ]</button>
+                    <button class="btn-xs" id="inspector-focus-btn" title="Focus camera on this object (F)">[ FOCUS (F) ]</button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -218,32 +321,216 @@
         </div>
       </section>
 
-      <!-- 3. RENDER STUDIO TAB -->
+      <!-- 3. SYSTEM CODER (General-Purpose Full-Stack Coding Agent) -->
+      <section class="tab-panel" id="tab-coder">
+        <div class="split-view">
+          <!-- Left Control & Architecture Panel -->
+          <div class="panel-card sidebar-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <h2 class="panel-title" style="margin:0;">Architecture &amp; Codebase</h2>
+              <span class="badge-tag active">[ WORKSPACE ]</span>
+            </div>
+            <p class="panel-desc">
+              General-purpose software engineering suite for refactoring, extending, and self-improving Pirate UI, API routes, and sub-repo tooling.
+            </p>
+
+            <!-- Quick Actions -->
+            <div class="engine-card" style="margin-bottom:14px;">
+              <div class="engine-card-header">
+                <h3 class="engine-card-title">Code Health &amp; Automation</h3>
+              </div>
+              <div class="engine-card-body" style="display:flex;flex-direction:column;gap:6px;">
+                <button class="btn btn-sm btn-block" id="coder-test-syntax-btn" title="Run py_compile across all studio modules">
+                  [ TEST PYTHON SYNTAX ]
+                </button>
+                <button class="btn btn-sm btn-block" id="coder-sync-subrepo-btn" title="Mirror studio/ to graydient-workflow-tooling-unofficial/studio/">
+                  [ SYNC SUB-REPO MIRROR ]
+                </button>
+                <button class="btn btn-sm btn-block" id="coder-arch-summary-btn" title="View Pirate UI architecture summary">
+                  [ ARCHITECTURE BLUEPRINT ]
+                </button>
+              </div>
+            </div>
+
+            <!-- Key Core Files Explorer -->
+            <div class="engine-card">
+              <div class="engine-card-header">
+                <h3 class="engine-card-title">Pirate UI Source Files</h3>
+              </div>
+              <div class="engine-card-body" style="display:flex;flex-direction:column;gap:4px;">
+                <button class="sample-chip coder-file-chip" data-file="studio/server.py">
+                  <span>server.py (FastAPI Routes)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+                <button class="sample-chip coder-file-chip" data-file="studio/render_manager.py">
+                  <span>render_manager.py (Job Queue)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+                <button class="sample-chip coder-file-chip" data-file="studio/m3ds_codec.py">
+                  <span>m3ds_codec.py (M3DS Codec)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+                <button class="sample-chip coder-file-chip" data-file="studio/gemini_agent.py">
+                  <span>gemini_agent.py (AI Engine)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+                <button class="sample-chip coder-file-chip" data-file="studio/static/app.js">
+                  <span>app.js (Frontend Controller)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+                <button class="sample-chip coder-file-chip" data-file="studio/static/index.html">
+                  <span>index.html (UI Shell)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+                <button class="sample-chip coder-file-chip" data-file="studio/static/style.css">
+                  <span>style.css (Design System)</span>
+                  <span class="sample-arrow">→</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- File / Result Inspector Output Box -->
+            <div id="coder-output-box" style="display:none;margin-top:12px;border:var(--border-thin);background:var(--bg-secondary);padding:10px;font-family:var(--font-mono);font-size:11px;max-height:220px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;"></div>
+          </div>
+
+          <!-- Right: Autonomous System Coder Chat Viewport -->
+          <div class="panel-card viewport-panel">
+            <div class="chat-header">
+              <div>
+                <h2 class="panel-title" style="margin:0;">System Coder (General-Purpose Code Agent)</h2>
+                <span class="agent-badge">GEMINI 3.8 FLASH // FULL-STACK WORKSPACE TOOLS // AUTONOMOUS REFACTOR &amp; HEAL</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="badge-tag active">[ CODER READY ]</span>
+                <button class="btn-micro" id="coder-clear-chat-btn" title="Clear conversation">[ CLEAR ]</button>
+              </div>
+            </div>
+
+            <div class="chat-messages" id="coder-messages">
+              <div class="message msg-assistant">
+                <div class="msg-bubble">
+                  <strong>SYSTEM CODER ONLINE</strong><br><br>
+                  Autonomous general-purpose software engineer specialized in maintaining, refactoring, and upgrading Pirate UI and its surrounding ecosystem:<br>
+                  ■ <strong>Direct Workspace Tools</strong>: `read_workspace_file`, `patch_workspace_file`, `write_workspace_file`, `list_directory`, and `search_codebase`.<br>
+                  ■ <strong>Syntax Validation &amp; Sub-Repo Sync</strong>: Native `py_compile` checks and sub-repo mirroring to `graydient-workflow-tooling-unofficial`.<br>
+                  ■ <strong>Targeted Code Modification</strong>: Surgical search-and-replace patching preserves file integrity without token bloat.<br>
+                  ■ <strong>Full Architecture Blueprint</strong>: Complete knowledge of backend endpoints, frontend JS controllers, WebGL 3D viewer, and monochrome design tokens.<br><br>
+                  Ask me to add features, optimize performance, refactor modules, or fix bugs anywhere in Pirate UI.
+                </div>
+              </div>
+            </div>
+
+            <!-- Suggestion Chips -->
+            <div class="chat-suggestions">
+              <button class="chip-suggestion-coder" data-prompt="Audit Pirate UI frontend and backend for latency bottlenecks, identify any missing error handling, and summarize improvement opportunities.">
+                [ AUDIT PIRATE UI ]
+              </button>
+              <button class="chip-suggestion-coder" data-prompt="Add a full-screen toggle button to the M3DS 3D viewer canvas in index.html and app.js with hotkey 'F11' support.">
+                [ FULL-SCREEN 3D MODE ]
+              </button>
+              <button class="chip-suggestion-coder" data-prompt="Inspect studio/render_manager.py and explain how the Graydient CLI subprocess execution is handled and how timeouts work.">
+                [ EXPLAIN RENDER MANAGER ]
+              </button>
+              <button class="chip-suggestion-coder" data-prompt="Validate syntax across all Python files in studio/, run a git status check, and report codebase health.">
+                [ HEALTH CHECK &amp; SYNTAX ]
+              </button>
+            </div>
+
+            <div class="chat-input-bar">
+              <textarea id="coder-input" rows="1" placeholder="Instruct System Coder to improve Pirate UI, write features, refactor code, or run tests..."></textarea>
+              <button class="btn btn-primary" id="coder-send-btn">[ SEND ]</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. RENDER STUDIO TAB -->
       <section class="tab-panel" id="tab-renders">
         <div class="split-view">
           <div class="panel-card sidebar-panel">
             <h2 class="panel-title">Dispatch Render</h2>
+            
+            <!-- Quick Workflow Presets -->
+            <div style="display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap;">
+              <button type="button" class="btn-sm active" id="preset-trellis-btn" style="font-weight:700;" title="Trellis 2: High-Quality Textured Image-to-3D GLB Mesh">
+                [ TRELLIS 2: 3D MESH ]
+              </button>
+              <button type="button" class="btn-sm" id="preset-moss-btn" title="Turbo Moss: Ultra-Fast TXT2IMG">
+                [ TURBO MOSS ]
+              </button>
+              <button type="button" class="btn-sm" id="preset-fastwan-btn" title="FastWan: 720p TXT2VID Video">
+                [ FASTWAN VID ]
+              </button>
+            </div>
+
             <form id="render-form">
+              <!-- Input Media Staging Section (Image, Video, Audio, or 3D converted to M3DS) -->
+              <div class="form-group" style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <label style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--fg-primary);margin:0;">
+                    INPUT MEDIA (INIT IMAGE / VIDEO / AUDIO / 3D)
+                  </label>
+                  <button type="button" class="btn-sm" id="clear-input-media-btn" style="display:none;padding:2px 8px;font-size:10px;">
+                    [ ✕ CLEAR INPUT ]
+                  </button>
+                </div>
+
+                <!-- Staged Media Preview Card -->
+                <div id="render-input-preview-card" style="display:none;border:var(--border-thin);background:var(--bg-secondary);padding:10px;margin-bottom:8px;align-items:center;gap:12px;">
+                  <div id="render-input-thumb-container" style="width:52px;height:52px;background:var(--bg-primary);border:var(--border-thin);display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+                    <!-- thumbnail injected via JS -->
+                  </div>
+                  <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="badge-tag active" id="render-input-type-badge" style="font-size:10px;">[ INIT_IMAGE ]</span>
+                      <span id="render-input-source-tag" style="font-family:var(--font-mono);font-size:10px;color:var(--fg-muted);">STAGED</span>
+                    </div>
+                    <div id="render-input-filename" style="font-family:var(--font-mono);font-size:11px;color:var(--fg-primary);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;" title="">
+                      asset.png
+                    </div>
+                    <div id="render-input-hint" style="font-family:var(--font-body);font-size:10.5px;color:var(--fg-muted);line-height:1.2;">
+                      Supplied as /init_image to Graydient
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Drag & Drop Zone or File Picker -->
+                <div id="render-input-dropzone" style="border:1px dashed var(--border-color);background:var(--bg-primary);padding:12px;text-align:center;cursor:pointer;transition:border-color 0.15s ease;">
+                  <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--fg-primary);margin-bottom:3px;">
+                    [ DROP INPUT MEDIA OR CLICK TO SELECT ]
+                  </div>
+                  <div style="font-family:var(--font-body);font-size:10.5px;color:var(--fg-muted);">
+                    Supports Images, Videos, Audio, &amp; 3D Meshes (.glb, .ply &rarr; auto-M3DS PNG)
+                  </div>
+                  <input type="file" id="render-input-file-picker" accept="image/*,video/*,audio/*,.glb,.ply" style="display:none;">
+                </div>
+
+                <!-- Hidden inputs passed with render submission -->
+                <input type="hidden" id="render-init-image" value="">
+                <input type="hidden" id="render-init-video" value="">
+                <input type="hidden" id="render-init-audio" value="">
+              </div>
+
               <div class="form-group">
                 <label>Workflow Slug</label>
-                <input type="text" id="render-slug" placeholder="e.g. turbo-moss, fastwan, meshscript-txt2mesh" required>
+                <input type="text" id="render-slug" placeholder="e.g. trellis2-native, turbo-moss, fastwan" value="trellis2-native" required>
               </div>
               <div class="form-group">
                 <label>Prompt</label>
-                <textarea id="render-prompt" rows="3" placeholder="Enter positive prompt..." required></textarea>
+                <textarea id="render-prompt" rows="3" placeholder="A weathered Viking battleaxe with glowing runic carvings, sharp metal edge, ornate leather-wrapped wooden handle, game-ready 3D prop" required>A weathered Viking battleaxe with glowing runic carvings, sharp metal edge, ornate leather-wrapped wooden handle, game-ready 3D prop</textarea>
               </div>
               <div class="form-row">
                 <div class="form-group">
-                  <label>Slot 1</label>
-                  <input type="text" id="render-slot1" placeholder="e.g. context_level">
+                  <label>Slot 1 (Shape Detail / 1024-2048)</label>
+                  <input type="text" id="render-slot1" placeholder="1536" value="1536">
                 </div>
                 <div class="form-group">
-                  <label>Slot 2</label>
-                  <input type="text" id="render-slot2" placeholder="e.g. steps / seed">
+                  <label>Slot 2 (Texture Res / 512-4096)</label>
+                  <input type="text" id="render-slot2" placeholder="2048" value="2048">
                 </div>
               </div>
               <button type="submit" class="btn btn-primary btn-block" id="submit-render-btn">
-                [ DISPATCH RENDER TO GRAYDIENT ]
+                [ DISPATCH 3D MESH TO GRAYDIENT ]
               </button>
             </form>
           </div>
@@ -260,7 +547,127 @@
         </div>
       </section>
 
-      <!-- 4. WORKFLOW LINTER TAB -->
+      <!-- 4. MEDIA EDITORS TAB (miniPaint Image Studio & MasterSelects Video Studio) -->
+      <section class="tab-panel" id="tab-editors">
+        <div class="panel-card" style="display:flex; flex-direction:column; height:100%; padding:0; overflow:hidden;">
+          <!-- Top Tool Bar -->
+          <div class="viewport-header" style="padding: 10px 16px; border-bottom: var(--border-thin); background: var(--bg-primary); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span class="viewport-title" style="letter-spacing: 0.1em;">GRAYDIENT WEB STUDIO</span>
+              <div class="editor-toggle-group" style="display: inline-flex; border: var(--border-thin);">
+                <button class="btn-sm active" id="btn-editor-video" style="border: none; border-right: var(--border-thin); font-family: var(--font-mono); font-weight: 700;">
+                  [ VIDEO: MASTERSELECTS ]
+                </button>
+                <button class="btn-sm" id="btn-editor-image" style="border: none; font-family: var(--font-mono); font-weight: 700;">
+                  [ IMAGE: MINIPAINT ]
+                </button>
+              </div>
+            </div>
+            
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="badge-tag active" id="editor-session-status">[ READY ]</span>
+              <button class="btn-sm" id="btn-editor-popout" title="Open active studio in a standalone browser tab">
+                [ LAUNCH IN STANDALONE TAB ↗ ]
+              </button>
+              <button class="btn-sm" id="btn-editor-toggle-hub" title="Configure or update magic links">
+                [ CONFIG / MAGIC LINKS ]
+              </button>
+            </div>
+          </div>
+
+          <!-- Studio Hub & Launcher Section -->
+          <div id="editor-hub" style="padding: 20px; overflow-y: auto; flex: 1; background: var(--bg-secondary);">
+            <div style="max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px;">
+              
+              <!-- Instructions Banner -->
+              <div style="border: var(--border-thin); background: var(--bg-primary); padding: 16px;">
+                <div style="font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--fg-primary); margin-bottom: 6px;">
+                  [ AUTHENTICATED WEB STUDIO ACCESS ]
+                </div>
+                <div style="font-family: var(--font-body); font-size: 13px; color: var(--fg-muted); line-height: 1.5;">
+                  Graydient's Video Editor (<strong>MasterSelects</strong>) and Image Editor (<strong>miniPaint</strong>) are hosted on your dedicated private node. They require an active session link from Telegram.<br>
+                  Send <code>/studio</code> to <strong>@piratediffusion_bot</strong> in Telegram, then paste the returned links below.
+                </div>
+              </div>
+
+              <!-- Quick Paste Telegram Response -->
+              <div style="border: var(--border-thin); background: var(--bg-primary); padding: 16px;">
+                <label style="display:block; font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--fg-primary); margin-bottom: 8px;">
+                  QUICK PASTE: TELEGRAM /studio OUTPUT
+                </label>
+                <div style="display: flex; gap: 8px;">
+                  <input type="text" id="quick-paste-input" placeholder="Paste full Telegram /studio response or magic link here..." style="flex: 1; padding: 8px 12px; font-family: var(--font-mono); font-size: 11.5px; background: var(--bg-secondary); border: var(--border-thin); color: var(--fg-primary);">
+                  <button class="btn btn-primary" id="btn-parse-paste" style="white-space: nowrap;">[ AUTO-PARSE &amp; SAVE ]</button>
+                </div>
+              </div>
+
+              <!-- Two Studio Cards Side-by-Side -->
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px;">
+                <!-- Video Studio Card -->
+                <div style="border: var(--border-thin); background: var(--bg-primary); padding: 18px; display: flex; flex-direction: column; gap: 12px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: var(--border-hairline); padding-bottom: 8px;">
+                    <span style="font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--fg-primary);">[ VIDEO STUDIO: MASTERSELECTS ]</span>
+                    <span class="badge-tag active">WEBGPU TIMELINE</span>
+                  </div>
+                  <div style="font-family: var(--font-body); font-size: 12px; color: var(--fg-muted); line-height: 1.4;">
+                    Professional browser-based NLE video editor with WebGPU rendering, multi-track audio/video timeline, and 41 built-in AI agent tools.
+                  </div>
+                  <div class="form-group" style="margin: 0;">
+                    <label style="font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--fg-primary); margin-bottom: 4px; display: block;">Video Magic Link:</label>
+                    <input type="text" id="video-magic-input" placeholder="https://capxkya125x.graydient.ai/login/2/..." style="width: 100%; padding: 8px; font-family: var(--font-mono); font-size: 11px; background: var(--bg-secondary); border: var(--border-thin); color: var(--fg-primary);">
+                  </div>
+                  <div style="display: flex; gap: 8px; margin-top: auto; padding-top: 8px;">
+                    <button class="btn btn-primary" id="btn-launch-video-tab" style="flex: 1;">
+                      [ LAUNCH IN NEW TAB ↗ ]
+                    </button>
+                    <button class="btn" id="btn-embed-video-frame" style="white-space: nowrap;">
+                      [ EMBED HERE ↓ ]
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Image Studio Card -->
+                <div style="border: var(--border-thin); background: var(--bg-primary); padding: 18px; display: flex; flex-direction: column; gap: 12px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: var(--border-hairline); padding-bottom: 8px;">
+                    <span style="font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--fg-primary);">[ IMAGE STUDIO: MINIPAINT ]</span>
+                    <span class="badge-tag active">HTML5 CANVAS</span>
+                  </div>
+                  <div style="font-family: var(--font-body); font-size: 12px; color: var(--fg-muted); line-height: 1.4;">
+                    Multi-layer graphics editor with transparency support, blending modes, filter presets, color curves, and brush tools.
+                  </div>
+                  <div class="form-group" style="margin: 0;">
+                    <label style="font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--fg-primary); margin-bottom: 4px; display: block;">Image Magic Link:</label>
+                    <input type="text" id="image-magic-input" placeholder="https://capxkya125x.graydient.ai/login/2/..." style="width: 100%; padding: 8px; font-family: var(--font-mono); font-size: 11px; background: var(--bg-secondary); border: var(--border-thin); color: var(--fg-primary);">
+                  </div>
+                  <div style="display: flex; gap: 8px; margin-top: auto; padding-top: 8px;">
+                    <button class="btn btn-primary" id="btn-launch-image-tab" style="flex: 1;">
+                      [ LAUNCH IN NEW TAB ↗ ]
+                    </button>
+                    <button class="btn" id="btn-embed-image-frame" style="white-space: nowrap;">
+                      [ EMBED HERE ↓ ]
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- Embedded Frame Container -->
+          <div id="editor-frame-container" style="display:none; flex-direction:column; flex:1; width:100%; position:relative; background:#000000;">
+            <div style="padding: 6px 12px; background: var(--bg-primary); border-bottom: var(--border-thin); display: flex; justify-content: space-between; align-items: center;">
+              <span id="frame-status-label" style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted);">[ EMBEDDED VIEW ]</span>
+              <div style="display: flex; gap: 6px;">
+                <button class="btn-sm" id="btn-frame-popout-active">[ OPEN IN STANDALONE TAB ↗ ]</button>
+                <button class="btn-sm" id="btn-close-embed">[ RETURN TO HUB ]</button>
+              </div>
+            </div>
+            <iframe id="editor-iframe" src="about:blank" style="flex: 1; width: 100%; border: none; display: block;" allow="clipboard-read; clipboard-write; web-share; fullscreen"></iframe>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. WORKFLOW LINTER TAB -->
       <section class="tab-panel" id="tab-linter">
         <div class="split-view">
           <div class="panel-card sidebar-panel">
@@ -387,13 +794,20 @@
               <div class="engine-card-body">
                 <label class="form-field-label">Command</label>
                 <select id="unity-cmd-select" class="form-select" style="margin-bottom:8px;">
-                  <option value="get_status">get_status (Version &amp; Project)</option>
-                  <option value="get_scene_hierarchy">get_scene_hierarchy (Root GameObjects)</option>
+                  <option value="get_scene_summary">get_scene_summary (Token-Efficient Scene Query)</option>
                   <option value="refresh_assets">refresh_assets (AssetDatabase.Refresh)</option>
+                  <option value="get_scene_hierarchy">get_scene_hierarchy (Root GameObjects)</option>
+                  <option value="create_primitive">create_primitive (Cube / Sphere / Table)</option>
+                  <option value="instantiate_mesh">instantiate_mesh (Spawn Imported GLB)</option>
+                  <option value="set_transform">set_transform (Position / Rotation / Scale)</option>
+                  <option value="add_component">add_component (Colliders / Rigidbodies / Lights)</option>
+                  <option value="snap_to_ground">snap_to_ground (Raycast Align Surface)</option>
                   <option value="create_gameobject">create_gameobject (New GameObject)</option>
+                  <option value="delete_gameobject">delete_gameobject (Remove Entity)</option>
+                  <option value="get_status">get_status (Version &amp; Project)</option>
                   <option value="ping">ping (Connection verification)</option>
                 </select>
-                <textarea id="unity-cmd-args" class="code-area" rows="2" style="font-size:11px;margin-bottom:8px;" placeholder='{"name": "PirateUI_Mesh"}'></textarea>
+                <textarea id="unity-cmd-args" class="code-area" rows="2" style="font-size:11px;margin-bottom:8px;" placeholder='{"name": "Altar_Table", "type": "cube", "position": [0, 0.4, 0], "scale": [2, 0.8, 1]}'></textarea>
                 <button class="btn btn-primary btn-block btn-sm" id="dispatch-unity-btn">[ DISPATCH UNITY ]</button>
               </div>
             </div>
@@ -433,32 +847,32 @@
               <div class="message msg-assistant">
                 <div class="msg-bubble">
                   <strong>GAME DEV AGENT ONLINE</strong><br><br>
-                  Equipped with live IPC interfaces into local game engines:<br>
+                  Equipped with live IPC interfaces into local game engines and token-efficient 3D scene construction tools:<br>
+                  ■ <strong>Unity Engine 2022.3 / Unity 6</strong>: Declarative scene tools (`instantiate_mesh`, `snap_to_ground`, `add_component`, `get_scene_summary`) via port 55558 — zero prompt bloat.<br>
+                  ■ <strong>Trellis 2 3D Pipeline</strong>: Generate high-res textured `.glb` models from prompts or images and auto-deploy to engines.<br>
                   ■ <strong>Unreal Engine 5.8 via VAIL</strong>: TCP socket (`127.0.0.1:55557`) for actor inspection, property mutation, and live coding compilation.<br>
-                  ■ <strong>Godot Engine 4.x via Godot MCP</strong>: ToolRegistry integrated with Godot 4.6.1 Mono for scene generation, node authoring, and playtesting.<br>
-                  ■ <strong>Unity Engine 2022.3 / Unity 6</strong>: Local HTTP socket (`127.0.0.1:55558`) for editor hierarchy reflection and asset compiling.<br>
-                  ■ <strong>3D Model Pipeline</strong>: Direct shipping of generated meshes from the M3DS viewer to game engine asset directories.<br><br>
-                  Specify an engine action, script to author, or scene to stage.
+                  ■ <strong>Godot Engine 4.x via Godot MCP</strong>: ToolRegistry integrated with Godot 4.6.1 Mono for scene generation, node authoring, and playtesting.<br><br>
+                  Specify an engine action, Trellis 3D generation, or scene layout to build.
                 </div>
               </div>
             </div>
 
             <!-- Suggestions -->
             <div class="chat-suggestions">
+              <button class="chip-suggestion-gd" data-prompt="Generate a weathered Viking battleaxe 3D model with Trellis 2, deploy it into Unity, place it on an altar table, and attach a blue Point Light and BoxCollider.">
+                [ TRELLIS -> UNITY WORKFLOW ]
+              </button>
+              <button class="chip-suggestion-gd" data-prompt="Query the active Unity scene summary with unity_get_scene_summary, report all GameObjects and their positions, and snap any floating props flush to the ground.">
+                [ UNITY SCENE AUDIT &amp; SNAP ]
+              </button>
               <button class="chip-suggestion-gd" data-prompt="Probe the live status of Unreal Engine 5.8 VAIL, Godot MCP, and Unity 6 and report findings.">
                 [ PROBE ENGINES ]
-              </button>
-              <button class="chip-suggestion-gd" data-prompt="List all known projects and get the Godot engine version using the Godot MCP tool.">
-                [ GODOT PROJECTS &amp; VERSION ]
               </button>
               <button class="chip-suggestion-gd" data-prompt="Generate a complete CharacterBody3D player controller in GDScript 2.0 with smooth WASD movement, jumping, and mouse look.">
                 [ GDSCRIPT 3D CONTROLLER ]
               </button>
               <button class="chip-suggestion-gd" data-prompt="Explain how VAIL controls Blueprint graphs and how to trigger a live coding compile.">
                 [ VAIL BLUEPRINT CONTROL ]
-              </button>
-              <button class="chip-suggestion-gd" data-prompt="Author a Unity C# MonoBehaviour script that smoothly rotates a staged GLB prop with customizable speed.">
-                [ UNITY MONOBEHAVIOUR ]
               </button>
             </div>
 

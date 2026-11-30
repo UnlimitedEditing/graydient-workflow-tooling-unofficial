@@ -590,6 +590,12 @@ body::before {
   color: var(--fg-inverted);
 }
 
+.btn-sm:disabled, .gizmo-mode-group .btn-sm:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .toggle-control {
   display: flex;
   align-items: center;
@@ -655,6 +661,170 @@ body::before {
   color: var(--fg-muted);
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* ── Floating 3D Viewport Inspector HUD ─────────────────────────────────── */
+.viewport-inspector-overlay {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  width: 290px;
+  background: var(--bg-primary);
+  border: var(--border-medium);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+.inspector-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--bg-secondary);
+  border-bottom: var(--border-thin);
+}
+
+.inspector-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--fg-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.inspector-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inspector-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspector-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.inspector-field-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--fg-muted);
+  letter-spacing: 0.08em;
+}
+
+.inspector-axis-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 4px;
+}
+
+.axis-input-box {
+  display: flex;
+  align-items: center;
+  border: var(--border-thin);
+  background: var(--bg-secondary);
+  height: 24px;
+}
+
+.axis-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-right: var(--border-thin);
+  line-height: 22px;
+}
+
+.axis-tag.axis-x { background: #000000; color: #FFFFFF; }
+.axis-tag.axis-y { background: #525252; color: #FFFFFF; }
+.axis-tag.axis-z { background: #E5E5E5; color: #000000; }
+
+.axis-input-box input {
+  width: 100%;
+  border: none !important;
+  background: transparent;
+  padding: 2px 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-primary);
+  text-align: right;
+  outline: none;
+}
+
+.btn-micro {
+  background: transparent;
+  border: var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  cursor: pointer;
+  color: var(--fg-muted);
+  line-height: 1.2;
+}
+
+.btn-micro:hover {
+  background: var(--bg-inverted);
+  color: var(--fg-inverted);
+}
+
+.inspector-meta-box {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--bg-secondary);
+  border: var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.inspector-meta-key {
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+
+.inspector-meta-val {
+  color: var(--fg-primary);
+  font-weight: 700;
+}
+
+.inspector-button-row {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.inspector-button-row .btn-xs {
+  flex: 1;
+  text-align: center;
+  padding: 5px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  background: var(--bg-primary);
+  border: var(--border-thin);
+  color: var(--fg-primary);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.inspector-button-row .btn-xs:hover {
+  background: var(--bg-inverted);
+  color: var(--fg-inverted);
 }
 
 .json-viewport {
@@ -782,7 +952,7 @@ body::before {
   margin-top: 10px;
 }
 
-.chip-suggestion, .chip-suggestion-gd {
+.chip-suggestion, .chip-suggestion-gd, .chip-suggestion-coder {
   background: var(--bg-primary);
   border: var(--border-thin);
   color: var(--fg-primary);
@@ -795,7 +965,7 @@ body::before {
   transition: all var(--transition-fast);
 }
 
-.chip-suggestion:hover, .chip-suggestion-gd:hover {
+.chip-suggestion:hover, .chip-suggestion-gd:hover, .chip-suggestion-coder:hover {
   background: var(--bg-inverted);
   color: var(--fg-inverted);
 }
@@ -1156,3 +1326,97 @@ body::before {
   color: var(--fg-muted);
   margin-bottom: 8px;
 }
+
+/* ── Render Studio Gallery & Cards ───────────────────────────────────────── */
+.renders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.render-card {
+  border: var(--border-thin);
+  background: var(--bg-primary);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 8px;
+  transition: border-color var(--transition-fast);
+}
+
+.render-card:hover {
+  border-color: var(--fg-primary);
+}
+
+.render-card-thumb {
+  height: 180px;
+  width: 100%;
+  background: var(--bg-secondary);
+  border: var(--border-thin);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.render-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000000;
+  display: block;
+}
+
+.render-card-error {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #ff4444;
+  border-top: var(--border-hairline);
+  padding-top: 6px;
+  word-break: break-word;
+  max-height: 60px;
+  overflow-y: auto;
+}
+
+.use-render-btn {
+  background: var(--bg-secondary);
+  border-color: var(--fg-primary);
+  color: var(--fg-primary);
+  font-weight: 700;
+}
+
+.use-render-btn:hover {
+  background: var(--fg-primary);
+  color: var(--bg-primary);
+}
+
+#render-input-dropzone:hover {
+  border-color: var(--fg-primary) !important;
+  background-color: var(--bg-secondary) !important;
+}
+
+/* ── Media Editors Tab (miniPaint & MasterSelects) ───────────────────────── */
+.editor-toggle-group .btn-sm {
+  background: var(--bg-primary);
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.editor-toggle-group .btn-sm.active {
+  background: var(--bg-inverted);
+  color: var(--fg-inverted);
+}
+
+.editor-frame-container iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #000000;
+}
+
+

@@ -6,7 +6,9 @@ native M3DS 3D unpacking, live linting, and render management.
 
 import os
 import json
+import time
 import subprocess
+import urllib.request
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
@@ -16,8 +18,8 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 
 from .gemini_agent import GeminiStudioAgent
-from .render_manager import RenderManager
-from .m3ds_codec import unpack_and_save, is_m3ds_image
+from .render_manager import RenderManager, render_mgr
+from .m3ds_codec import unpack_and_save, is_m3ds_image, convert_mesh_to_m3ds_file
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STUDIO_DIR = Path(__file__).resolve().parent
@@ -36,7 +38,6 @@ app.add_middleware(
 
 # Initialize engines
 agent = GeminiStudioAgent()
-render_mgr = RenderManager()
 
 # Ensure directories exist
 os.makedirs(STATIC_DIR, exist_ok=True)
@@ -64,6 +65,7 @@ class RenderSubmitRequest(BaseModel):
     slot3: Optional[str] = None
     slot4: Optional[str] = None
     init_image: Optional[str] = None
+    init_video: Optional[str] = None
     init_audio: Optional[str] = None
 
 class SyncRequest(BaseModel):
@@ -87,12 +89,114 @@ class UnityExecRequest(BaseModel):
     command: str
     payload: Optional[Any] = ""
 
+class StudioLoginRequest(BaseModel):
+    magic_link: Optional[str] = None
+    video_magic: Optional[str] = None
+    image_magic: Optional[str] = None
+
 VailExecRequest.model_rebuild()
 GodotExecRequest.model_rebuild()
 DeployAssetRequest.model_rebuild()
 UnityExecRequest.model_rebuild()
+StudioLoginRequest.model_rebuild()
 
 # ── API Endpoints ──────────────────────────────────────────────────────────
+
+@app.get("/api/studio/status")
+def get_studio_status():
+    config_dir = Path.home() / ".graydient"
+    config_file = config_dir / "config.json"
+    session_file = config_dir / "archive-session.json"
+
+    origin = ""
+    video_magic = "https://capxkya125x.graydient.ai/login/2/EVxQWy/IA2G1VY1"
+    image_magic = "https://capxkya125x.graydient.ai/login/2/7rqRvP/QKY5TV8A"
+
+    if config_file.exists():
+        try:
+            cfg = json.loads(config_file.read_text(encoding="utf-8"))
+            origin = cfg.get("archiveOrigin", "")
+            if cfg.get("studioVideoMagic"):
+                video_magic = cfg.get("studioVideoMagic")
+            if cfg.get("studioImageMagic"):
+                image_magic = cfg.get("studioImageMagic")
+        except Exception:
+            pass
+    if not origin:
+        origin = "https://capxkya125x.graydient.ai"
+
+    has_session = False
+    user_name = "Fluxdon"
+    if session_file.exists():
+        try:
+            cookies = json.loads(session_file.read_text(encoding="utf-8"))
+            has_session = any(c.get("name") == "_scum_key" for c in cookies)
+        except Exception:
+            pass
+
+    return {
+        "configured": bool(origin),
+        "origin": origin,
+        "has_session": has_session,
+        "user": user_name,
+        "video_magic_url": video_magic,
+        "image_magic_url": image_magic,
+        "image_editor_url": f"{origin}/studio/image",
+        "video_editor_url": f"{origin}/studio/video"
+    }
+
+@app.post("/api/studio/login")
+def login_studio(req: StudioLoginRequest):
+    try:
+        config_dir = Path.home() / ".graydient"
+        config_dir.mkdir(parents=True, exist_ok=True)
+        config_file = config_dir / "config.json"
+
+        cfg = {}
+        if config_file.exists():
+            try:
+                cfg = json.loads(config_file.read_text(encoding="utf-8"))
+            except Exception:
+                cfg = {}
+
+        origin = cfg.get("archiveOrigin", "https://capxkya125x.graydient.ai")
+        from urllib.parse import urlparse
+
+        if req.video_magic:
+            v_link = req.video_magic.strip()
+            cfg["studioVideoMagic"] = v_link
+            p = urlparse(v_link)
+            if p.netloc:
+                origin = f"{p.scheme}://{p.netloc}"
+
+        if req.image_magic:
+            i_link = req.image_magic.strip()
+            cfg["studioImageMagic"] = i_link
+            p = urlparse(i_link)
+            if p.netloc:
+                origin = f"{p.scheme}://{p.netloc}"
+
+        if req.magic_link:
+            link = req.magic_link.strip()
+            p = urlparse(link)
+            if p.netloc:
+                origin = f"{p.scheme}://{p.netloc}"
+            if "video" in link.lower() or not req.video_magic:
+                cfg["studioVideoMagic"] = link
+            elif "image" in link.lower() or not req.image_magic:
+                cfg["studioImageMagic"] = link
+
+        cfg["archiveOrigin"] = origin
+        config_file.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+        return {
+            "status": "configured",
+            "origin": origin,
+            "video_magic": cfg.get("studioVideoMagic", ""),
+            "image_magic": cfg.get("studioImageMagic", "")
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Configuration error: {str(e)}")
 
 @app.get("/api/status")
 def get_status():
@@ -180,20 +284,39 @@ def decode_local_file(path: str = Form(...)):
     res = unpack_and_save(p, RENDERS_DIR / "decoded")
     return res
 
+@app.post("/api/m3ds/decode")
 @app.post("/api/m3ds/upload")
-async def upload_and_decode(file: UploadFile = File(...)):
-    dest_path = RENDERS_DIR / "uploads" / file.filename
-    os.makedirs(dest_path.parent, exist_ok=True)
-    contents = await file.read()
-    with open(dest_path, "wb") as f:
-        f.write(contents)
+async def decode_or_upload_m3ds(
+    file: Optional[UploadFile] = File(None),
+    files: Optional[List[UploadFile]] = File(None)
+):
+    from .m3ds_codec import process_file_batch
+    items_to_process = []
+    if files:
+        for f in files:
+            if f.filename:
+                data = await f.read()
+                items_to_process.append((f.filename, data))
+    if file and file.filename:
+        data = await file.read()
+        items_to_process.append((file.filename, data))
 
-    res = unpack_and_save(dest_path, RENDERS_DIR / "decoded")
+    if not items_to_process:
+        raise HTTPException(status_code=400, detail="No file(s) provided for M3DS decoding")
+
+    res = process_file_batch(items_to_process, RENDERS_DIR / "decoded")
     return res
 
 @app.get("/api/renders")
 def list_renders():
     return {"renders": render_mgr.get_all_renders()}
+
+@app.post("/api/render/{job_id}/assemble-3d")
+def assemble_job_3d(job_id: str):
+    res = render_mgr.assemble_job_3d(job_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return res
 
 @app.post("/api/render/submit")
 def submit_render(req: RenderSubmitRequest):
@@ -205,9 +328,72 @@ def submit_render(req: RenderSubmitRequest):
         slot3=req.slot3,
         slot4=req.slot4,
         init_image=req.init_image,
+        init_video=req.init_video,
         init_audio=req.init_audio
     )
     return job
+
+@app.post("/api/render/upload-input")
+async def upload_render_input(file: UploadFile = File(...)):
+    """Upload input media (image, video, audio, 3D mesh) for staging in the Render Studio.
+    If a 3D mesh (.glb, .ply) is uploaded, it is automatically converted into an M3DS
+    steganography PNG so it survives Graydient's transport layer as an --init-image.
+    """
+    if not file or not file.filename:
+        raise HTTPException(status_code=400, detail="No file uploaded")
+
+    inputs_dir = RENDERS_DIR / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+
+    safe_name = f"{int(time.time() * 1000)}_{Path(file.filename).name}"
+    save_path = inputs_dir / safe_name
+
+    contents = await file.read()
+    save_path.write_bytes(contents)
+
+    suffix = save_path.suffix.lower()
+    is_3d = suffix in [".glb", ".ply"]
+    is_vid = suffix in [".mp4", ".webm", ".mov", ".avi", ".mkv"]
+    is_aud = suffix in [".wav", ".mp3", ".ogg", ".flac", ".m4a"]
+    is_img = suffix in [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"]
+
+    m3ds_converted = False
+    final_input_path = str(save_path)
+    preview_url = f"/files/inputs/{safe_name}"
+
+    if is_3d:
+        media_type = "3d"
+        init_type = "init_image"
+        m3ds_png_name = f"{save_path.stem}.m3ds.png"
+        m3ds_png_path = inputs_dir / m3ds_png_name
+        try:
+            convert_mesh_to_m3ds_file(save_path, m3ds_png_path)
+            final_input_path = str(m3ds_png_path)
+            preview_url = f"/files/inputs/{m3ds_png_name}"
+            m3ds_converted = True
+        except Exception as e:
+            print(f"Failed to auto-convert 3D file to M3DS: {e}")
+            final_input_path = str(save_path)
+    elif is_vid:
+        media_type = "video"
+        init_type = "init_video"
+    elif is_aud:
+        media_type = "audio"
+        init_type = "init_audio"
+    else:
+        media_type = "image"
+        init_type = "init_image"
+
+    return {
+        "status": "success",
+        "filename": file.filename,
+        "media_type": media_type,
+        "init_type": init_type,
+        "init_value": final_input_path,
+        "preview_url": preview_url,
+        "file_path": str(save_path),
+        "m3ds_converted": m3ds_converted
+    }
 
 @app.get("/api/render/{job_id}")
 def get_render_job(job_id: str):
@@ -285,14 +471,57 @@ def chat_gamedev(req: ChatRequest):
     chunks = list(agent.chat_gamedev(req.message, req.history))
     return {"responses": chunks}
 
+# ── System Coder (General-Purpose Coding Agent) Endpoints ──────────────────
+
+@app.post("/api/coder/chat")
+def chat_coder(req: ChatRequest):
+    chunks = list(agent.chat_general_coder(req.message, req.history))
+    return {"responses": chunks}
+
+@app.get("/api/coder/architecture")
+def get_architecture_blueprint():
+    return {"blueprint": agent._tool_inspect_pirate_ui_architecture()}
+
+@app.post("/api/coder/validate-syntax")
+def validate_python_syntax():
+    return agent._tool_validate_all_py_syntax()
+
+@app.post("/api/coder/sync")
+def sync_subrepo():
+    return agent._tool_sync_subrepo()
+
+@app.get("/api/coder/file")
+def get_quick_file(path: str):
+    p = Path(path)
+    if not p.is_absolute():
+        p = BASE_DIR / path
+    if not p.exists() or not p.is_file():
+        raise HTTPException(status_code=404, detail=f"File not found: {path}")
+    try:
+        content = p.read_text(encoding="utf-8", errors="replace")
+        return {"path": str(p), "name": p.name, "size": p.stat().st_size, "content": content}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 # ── Serve Local Files & Static UI ──────────────────────────────────────────
 
 @app.get("/files/{filepath:path}")
 def serve_file(filepath: str):
     file_path = RENDERS_DIR / filepath
     if not file_path.exists():
-        # Try absolute path fallback if within base dir
-        file_path = Path(filepath)
+        # Check decoded folder
+        decoded_path = RENDERS_DIR / "decoded" / filepath
+        if decoded_path.exists():
+            file_path = decoded_path
+        else:
+            # Search by filename across RENDERS_DIR
+            target_name = Path(filepath).name
+            found = next((f for f in RENDERS_DIR.rglob(target_name) if f.is_file()), None)
+            if found:
+                file_path = found
+            else:
+                # Try absolute path fallback if within base dir
+                file_path = Path(filepath)
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
 

@@ -200,6 +200,95 @@ def send_unity_command(command: str, payload: Any = "", timeout: float = 10.0) -
     except Exception as e:
         return {"status": "error", "message": f"Unity bridge error: {str(e)}"}
 
+def unity_instantiate_mesh(
+    asset_path: str,
+    name: Optional[str] = None,
+    position: Optional[List[float]] = None,
+    rotation: Optional[List[float]] = None,
+    scale: Optional[List[float]] = None,
+    parent_name: Optional[str] = None
+) -> Dict[str, Any]:
+    payload = {
+        "asset_path": asset_path,
+        "name": name or "",
+        "position": position or [0.0, 0.0, 0.0],
+        "rotation": rotation or [0.0, 0.0, 0.0],
+        "scale": scale or [1.0, 1.0, 1.0],
+        "parent_name": parent_name or ""
+    }
+    return send_unity_command("instantiate_mesh", payload)
+
+def unity_set_transform(
+    name: str,
+    position: Optional[List[float]] = None,
+    rotation: Optional[List[float]] = None,
+    scale: Optional[List[float]] = None
+) -> Dict[str, Any]:
+    payload = {
+        "name": name,
+        "position": position,
+        "rotation": rotation,
+        "scale": scale
+    }
+    return send_unity_command("set_transform", payload)
+
+def unity_add_component(
+    name: str,
+    component_type: str,
+    is_trigger: bool = False,
+    is_kinematic: bool = False,
+    use_gravity: bool = True,
+    is_convex: bool = False,
+    light_type: str = "point",
+    light_color: Optional[List[float]] = None,
+    light_intensity: float = 1.0
+) -> Dict[str, Any]:
+    payload = {
+        "name": name,
+        "component_type": component_type,
+        "is_trigger": is_trigger,
+        "is_kinematic": is_kinematic,
+        "use_gravity": use_gravity,
+        "is_convex": is_convex,
+        "light_type": light_type,
+        "light_color": light_color or [1.0, 1.0, 1.0],
+        "light_intensity": light_intensity
+    }
+    return send_unity_command("add_component", payload)
+
+def unity_create_primitive(
+    primitive_type: str = "cube",
+    name: Optional[str] = None,
+    position: Optional[List[float]] = None,
+    rotation: Optional[List[float]] = None,
+    scale: Optional[List[float]] = None,
+    color: Optional[List[float]] = None
+) -> Dict[str, Any]:
+    payload = {
+        "type": primitive_type,
+        "name": name or "",
+        "position": position or [0.0, 0.0, 0.0],
+        "rotation": rotation or [0.0, 0.0, 0.0],
+        "scale": scale or [1.0, 1.0, 1.0],
+        "color": color
+    }
+    return send_unity_command("create_primitive", payload)
+
+def unity_snap_to_ground(name: str) -> Dict[str, Any]:
+    return send_unity_command("snap_to_ground", {"name": name})
+
+def unity_get_scene_summary() -> Dict[str, Any]:
+    return send_unity_command("get_scene_summary", "")
+
+def unity_batch_build_scene(steps: List[Dict[str, Any]]) -> Dict[str, Any]:
+    batch_steps = []
+    for s in steps:
+        cmd = s.get("command", "")
+        payload = s.get("payload", {})
+        payload_str = json.dumps(payload) if isinstance(payload, (dict, list)) else str(payload or "")
+        batch_steps.append({"command": cmd, "payload": payload_str})
+    return send_unity_command("batch_build", {"steps": batch_steps})
+
 def deploy_mesh_to_game(
     mesh_path: str,
     target_engine: str = "godot",
